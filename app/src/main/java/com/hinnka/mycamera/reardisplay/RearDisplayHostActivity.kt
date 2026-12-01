@@ -94,10 +94,21 @@ class RearDisplayHostActivity : AppCompatActivity() {
         }
         PLog.i(TAG, "layout window=${cw}x$ch bufferRatio=$bufferRatio tv=${tw}x$th (fitCenter)")
 
+        // 背屏左侧被摄像头模组占据（约占宽 38%），把预览右移到模组右侧的可用区域。
+        val cameraModuleRight = (cw * 0.38f).toInt()
+        val availableRight = cw - cameraModuleRight
+        val desiredLeft = cameraModuleRight + ((availableRight - tw) / 2).coerceAtLeast(0)
+        val leftMargin = desiredLeft.coerceIn(0, (cw - tw).coerceAtLeast(0))
+        PLog.i(TAG, "preview leftMargin=$leftMargin (module right=$cameraModuleRight)")
+
         textureView = TextureView(this).apply {
             isOpaque = true
             surfaceTextureListener = listener
-            layoutParams = FrameLayout.LayoutParams(tw, th, Gravity.CENTER)
+            layoutParams = FrameLayout.LayoutParams(
+                tw,
+                th,
+                Gravity.CENTER_VERTICAL or Gravity.START
+            ).apply { this.leftMargin = leftMargin }
         }
 
         container = FrameLayout(this).apply {
@@ -139,17 +150,31 @@ class RearDisplayHostActivity : AppCompatActivity() {
             }
         }
 
+        // 标签与快门都对齐到预览画面的水平中心，避免落在摄像头一侧。
+        val pictureCenterX = leftMargin + tw / 2
+        val shutterSize = dp(54)
+
         val root = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
             addView(container, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-            addView(status, FrameLayout.LayoutParams(MATCH_PARENT, dp(28), Gravity.TOP).apply { topMargin = dp(4) })
+            addView(
+                status,
+                FrameLayout.LayoutParams(tw, dp(28), Gravity.TOP or Gravity.START).apply {
+                    this.leftMargin = leftMargin
+                    topMargin = dp(4)
+                }
+            )
             addView(close, FrameLayout.LayoutParams(dp(38), dp(38), Gravity.TOP or Gravity.END).apply {
                 topMargin = dp(7)
                 rightMargin = dp(7)
             })
-            addView(shutter, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM).apply {
-                bottomMargin = dp(10)
-            })
+            addView(
+                shutter,
+                FrameLayout.LayoutParams(shutterSize, shutterSize, Gravity.BOTTOM or Gravity.START).apply {
+                    this.leftMargin = (pictureCenterX - shutterSize / 2).coerceAtLeast(0)
+                    bottomMargin = dp(10)
+                }
+            )
         }
         setContentView(root)
     }
