@@ -271,6 +271,8 @@ class Camera2Controller(private val context: Context) {
     private var previewSurfaceTexture: SurfaceTexture? = null
     /** Optional secondary (rear display) preview output. Null when rear preview is off. */
     private var rearPreviewSurface: Surface? = null
+    /** Guards addTarget: the rear surface is only a session output outside video recording. */
+    private var rearSurfaceInSession = false
     /** YUV input for standard photo and video sessions that require it. */
     private var previewYuvReader: StabilizationImageReader? = null
     private var videoPreviewSurfaceSize: Size? = null
@@ -1962,7 +1964,7 @@ class Camera2Controller(private val context: Context) {
             builder.addTarget(previewTarget)
         }
         ultraHighResolutionCompanionReader?.surface?.let(builder::addTarget)
-        rearPreviewSurface?.let(builder::addTarget)
+        if (rearSurfaceInSession) rearPreviewSurface?.let(builder::addTarget)
     }
 
     private fun buildStillFlashPreviewRequest(
@@ -3961,8 +3963,8 @@ class Camera2Controller(private val context: Context) {
                     buildList {
                         add(createOutputConfiguration(surface))
                         videoSurface?.let { add(createOutputConfiguration(it)) }
-                        rearPreviewSurface?.let { add(createOutputConfiguration(it)) }
-                    },
+                        // Rear surface excluded during video recording (HAL stability).
+                    }.also { rearSurfaceInSession = false },
                     Executor { handler.post(it) },
                     object : CameraCaptureSession.StateCallback() {
                         override fun onClosed(session: CameraCaptureSession) {
@@ -4017,10 +4019,13 @@ class Camera2Controller(private val context: Context) {
                 "Creating preview session: readerFormat=${imageFormatToString(readerFormat)}, " +
                         "isP010Supported=$isP010Supported"
             )
+            // Rear output is only attached in photo sessions. Video sessions exclude it:
+            // a third surface during HEVC recording overwhelms the HAL (drain timeout).
+            rearSurfaceInSession = rearPreviewSurface != null
             val outputConfigs = buildList {
                 add(createOutputConfiguration(surface))
                 companionSurface?.let { add(createOutputConfiguration(it)) }
-                rearPreviewSurface?.let { add(createOutputConfiguration(it)) }
+                if (rearSurfaceInSession) rearPreviewSurface?.let { add(createOutputConfiguration(it)) }
                 reader?.surface?.let { captureSurface ->
                     add(createOutputConfiguration(captureSurface).apply {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

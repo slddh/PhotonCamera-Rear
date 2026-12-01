@@ -287,7 +287,7 @@ class MainActivity : AppCompatActivity() {
     /** Debug-only receiver: allows adb to toggle rear preview for on-device verification. */
     private val rearPreviewDebugReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
-            if (intent.action != ACTION_DEBUG_REAR_PREVIEW && intent.action != ACTION_DEBUG_CAPTURE) return
+            if (intent.action != ACTION_DEBUG_REAR_PREVIEW && intent.action != ACTION_DEBUG_CAPTURE && intent.action != ACTION_DEBUG_PHOTO) return
             when (intent.action) {
                 ACTION_DEBUG_REAR_PREVIEW -> {
                     val enabled = intent.getBooleanExtra("enabled", true)
@@ -297,6 +297,10 @@ class MainActivity : AppCompatActivity() {
                 ACTION_DEBUG_CAPTURE -> {
                     com.hinnka.mycamera.utils.PLog.i("MainActivity", "Debug capture via rear")
                     cameraViewModel.capture()
+                }
+                ACTION_DEBUG_PHOTO -> {
+                    com.hinnka.mycamera.utils.PLog.i("MainActivity", "Debug switch to PHOTO")
+                    cameraViewModel.setCaptureMode(com.hinnka.mycamera.video.CaptureMode.PHOTO)
                 }
             }
         }
@@ -308,7 +312,7 @@ class MainActivity : AppCompatActivity() {
             androidx.core.content.ContextCompat.registerReceiver(
                 this,
                 rearPreviewDebugReceiver,
-                android.content.IntentFilter(ACTION_DEBUG_REAR_PREVIEW).apply { addAction(ACTION_DEBUG_CAPTURE) },
+                android.content.IntentFilter(ACTION_DEBUG_REAR_PREVIEW).apply { addAction(ACTION_DEBUG_CAPTURE); addAction(ACTION_DEBUG_PHOTO) },
                 androidx.core.content.ContextCompat.RECEIVER_EXPORTED,
             )
         }
@@ -329,6 +333,7 @@ class MainActivity : AppCompatActivity() {
         const val ACTION_DEBUG_REAR_PREVIEW = "com.hinnka.mycamera.debug.TOGGLE_REAR_PREVIEW"
         const val ACTION_CLOSE_REAR_ACTIVITY = "com.hinnka.mycamera.debug.CLOSE_REAR_ACTIVITY"
         const val ACTION_DEBUG_CAPTURE = "com.hinnka.mycamera.debug.CAPTURE"
+        const val ACTION_DEBUG_PHOTO = "com.hinnka.mycamera.debug.PHOTO"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
