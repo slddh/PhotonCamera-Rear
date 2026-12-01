@@ -69,7 +69,7 @@ jobs:
           retention-days: 7
 
   signed-release:
-    name: Build signed ${{ matrix.channel }} release
+    name: Build signed release
     if: github.event_name == 'workflow_dispatch' && vars.ENABLE_SIGNED_RELEASE == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
