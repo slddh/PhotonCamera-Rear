@@ -198,9 +198,6 @@ class MainActivity : AppCompatActivity() {
     }
     private val galleryViewModel: GalleryViewModel by viewModels()
 
-    // Rear display (secondary screen) camera preview.
-    private var rearPresentation: com.hinnka.mycamera.reardisplay.RearCameraPresentation? = null
-
     private val permissions =
         arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
 
@@ -248,64 +245,90 @@ class MainActivity : AppCompatActivity() {
             onClose = { cameraViewModel.updateRearPreviewEnabled(false) },
         )
         com.hinnka.mycamera.reardisplay.RearDisplayBridge.onEnabledChange = { enabled ->
-            if (enabled) showRearPresentation() else dismissRearPresentation()
+            if (enabled) launchRearActivity() else closeRearActivity()
         }
     }
 
-    private fun showRearPresentation() {
-        if (rearPresentation?.isShowing == true) return
+    /**
+     * Launch the dedicated rear-display camera Activity onto displayId=1.
+     * The Activity is opaque and self-contained so Xiaomi will not force-finish it,
+     * and shares this Activity's camera via [RearDisplayBridge].
+     */
+    private fun launchRearActivity() {
         val display = com.hinnka.mycamera.reardisplay.RearDisplayProbe.getRearDisplay()
         if (display == null) {
-            android.widget.Toast.makeText(
-                this,
-                "Rear display unavailable",
-                android.widget.Toast.LENGTH_SHORT
-            ).show()
+            android.widget.Toast.makeText(this, "Rear display unavailable", android.widget.Toast.LENGTH_SHORT).show()
             cameraViewModel.updateRearPreviewEnabled(false)
             return
         }
         try {
-            val p = com.hinnka.mycamera.reardisplay.RearCameraPresentation(
-                this,
-                display,
-                object : com.hinnka.mycamera.reardisplay.RearCameraPresentation.Callbacks {
-                    override fun onPreviewSurfaceReady(surface: android.view.Surface?) {
-                        com.hinnka.mycamera.reardisplay.RearDisplayBridge.onPreviewSurface?.invoke(surface)
-                    }
-
-                    override fun onCaptureClick() {
-                        com.hinnka.mycamera.reardisplay.RearDisplayBridge.onCapture?.invoke()
-                    }
-
-                    override fun onCloseClick() {
-                        com.hinnka.mycamera.reardisplay.RearDisplayBridge.onClose?.invoke()
-                    }
-                }
-            )
-            p.setOnDismissListener {
-                if (rearPresentation === p) {
-                    rearPresentation = null
-                    cameraViewModel.setRearPreviewSurface(null)
-                }
+            val options = android.app.ActivityOptions.makeBasic().apply {
+                setLaunchDisplayId(display.displayId)
             }
-            p.show()
-            rearPresentation = p
+            val intent = android.content.Intent(this, com.hinnka.mycamera.reardisplay.RearDisplayHostActivity::class.java).apply {
+                flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            startActivity(intent, options.toBundle())
+            com.hinnka.mycamera.utils.PLog.i("MainActivity", "launched rear Activity on displayId=${display.displayId}")
         } catch (t: Throwable) {
-            com.hinnka.mycamera.utils.PLog.e("MainActivity", "Failed to show rear presentation", t)
+            com.hinnka.mycamera.utils.PLog.e("MainActivity", "Failed to launch rear Activity", t)
             cameraViewModel.updateRearPreviewEnabled(false)
         }
     }
 
-    private fun dismissRearPresentation() {
-        rearPresentation?.dismiss()
-        rearPresentation = null
+    private fun closeRearActivity() {
+        try {
+            sendBroadcast(android.content.Intent(ACTION_CLOSE_REAR_ACTIVITY))
+        } catch (t: Throwable) {
+            com.hinnka.mycamera.utils.PLog.w("MainActivity", "closeRearActivity failed", t)
+        }
+    }
+
+    /** Debug-only receiver: allows adb to toggle rear preview for on-device verification. */
+    private val rearPreviewDebugReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+            if (intent.action != ACTION_DEBUG_REAR_PREVIEW && intent.action != ACTION_DEBUG_CAPTURE) return
+            when (intent.action) {
+                ACTION_DEBUG_REAR_PREVIEW -> {
+                    val enabled = intent.getBooleanExtra("enabled", true)
+                    com.hinnka.mycamera.utils.PLog.i("MainActivity", "Debug rear preview toggle: $enabled")
+                    cameraViewModel.updateRearPreviewEnabled(enabled)
+                }
+                ACTION_DEBUG_CAPTURE -> {
+                    com.hinnka.mycamera.utils.PLog.i("MainActivity", "Debug capture via rear")
+                    cameraViewModel.capture()
+                }
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        runCatching {
+            androidx.core.content.ContextCompat.registerReceiver(
+                this,
+                rearPreviewDebugReceiver,
+                android.content.IntentFilter(ACTION_DEBUG_REAR_PREVIEW).apply { addAction(ACTION_DEBUG_CAPTURE) },
+                androidx.core.content.ContextCompat.RECEIVER_EXPORTED,
+            )
+        }
+    }
+
+    override fun onStop() {
+        runCatching { unregisterReceiver(rearPreviewDebugReceiver) }
+        super.onStop()
     }
 
     override fun onDestroy() {
-        dismissRearPresentation()
         com.hinnka.mycamera.reardisplay.RearDisplayBridge.unbindViewModel()
         com.hinnka.mycamera.reardisplay.RearDisplayBridge.onEnabledChange = null
         super.onDestroy()
+    }
+
+    companion object {
+        const val ACTION_DEBUG_REAR_PREVIEW = "com.hinnka.mycamera.debug.TOGGLE_REAR_PREVIEW"
+        const val ACTION_CLOSE_REAR_ACTIVITY = "com.hinnka.mycamera.debug.CLOSE_REAR_ACTIVITY"
+        const val ACTION_DEBUG_CAPTURE = "com.hinnka.mycamera.debug.CAPTURE"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

@@ -336,7 +336,13 @@ fun CameraScreen(
     }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
         lensSwitchTransition.cancel()
-        viewModel.pauseCameraScreen()
+        // Keep the Camera2 device alive while the rear-display Activity is showing:
+        // it renders this camera's second output surface.
+        if (!viewModel.rearPreviewEnabled) {
+            viewModel.pauseCameraScreen()
+        } else {
+            com.hinnka.mycamera.utils.PLog.i("CameraScreen", "ON_PAUSE: keeping camera alive for rear display")
+        }
         viewModel.setLocationTrackingForeground(false)
     }
     LaunchedEffect(viewModel, context) {

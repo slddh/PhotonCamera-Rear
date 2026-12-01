@@ -33,8 +33,13 @@
             android:localeConfig="@xml/locales_config"
             android:roundIcon="@mipmap/ic_launcher_round"
             android:supportsRtl="true"
-            android:largeHeap="true"
-            android:theme="@style/Theme.MyCamera">
+        android:largeHeap="true"
+        android:theme="@style/Theme.MyCamera">
+        <!-- Xiaomi rear display (妙享背屏) admission policy. Without this, third-party
+             windows are rejected on displayId=1 even if Presentation.show() succeeds. -->
+        <meta-data
+                android:name="miui.rear.policy"
+                android:value="1" />
         <activity
                 android:name=".MainActivity"
                 android:exported="true"
@@ -230,7 +235,10 @@
                 android:name=".reardisplay.RearDisplayHostActivity"
                 android:exported="true"
                 android:excludeFromRecents="true"
-                android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+                android:launchMode="singleTask"
+                android:taskAffinity="${applicationId}.rear"
+                android:screenOrientation="landscape"
+                android:theme="@style/Theme.MyCamera" />
 
         <receiver
                 android:name=".phantom.PhantomWidgetProvider"
