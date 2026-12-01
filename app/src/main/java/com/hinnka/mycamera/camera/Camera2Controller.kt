@@ -269,6 +269,8 @@ class Camera2Controller(private val context: Context) {
 
     private var previewSurface: Surface? = null
     private var previewSurfaceTexture: SurfaceTexture? = null
+    /** Optional secondary (rear display) preview output. Null when rear preview is off. */
+    private var rearPreviewSurface: Surface? = null
     /** YUV input for standard photo and video sessions that require it. */
     private var previewYuvReader: StabilizationImageReader? = null
     private var videoPreviewSurfaceSize: Size? = null
@@ -695,6 +697,27 @@ class Camera2Controller(private val context: Context) {
         dolbyWidth = width
         dolbyHeight = height
         if (cameraDevice != null && previewSurface != null) createPreviewSession()
+    }
+
+    /**
+     * Attach or detach the secondary (rear display) preview output.
+     * Changing it rebuilds the capture session so the new target is fed.
+     */
+    fun setRearPreviewSurface(surface: Surface?) {
+        val handler = cameraHandler ?: run {
+            PLog.w(TAG, "setRearPreviewSurface: cameraHandler unavailable")
+            return
+        }
+        if (Looper.myLooper() != handler.looper) {
+            handler.post { setRearPreviewSurface(surface) }
+            return
+        }
+        if (surface === rearPreviewSurface) return
+        rearPreviewSurface = surface
+        PLog.i(TAG, "Rear preview surface ${if (surface != null) "attached" else "detached"}")
+        if (cameraDevice != null && previewSurface != null) {
+            createPreviewSession()
+        }
     }
 
     private fun abortDolbyRecording() {
@@ -1939,6 +1962,7 @@ class Camera2Controller(private val context: Context) {
             builder.addTarget(previewTarget)
         }
         ultraHighResolutionCompanionReader?.surface?.let(builder::addTarget)
+        rearPreviewSurface?.let(builder::addTarget)
     }
 
     private fun buildStillFlashPreviewRequest(
@@ -3937,6 +3961,7 @@ class Camera2Controller(private val context: Context) {
                     buildList {
                         add(createOutputConfiguration(surface))
                         videoSurface?.let { add(createOutputConfiguration(it)) }
+                        rearPreviewSurface?.let { add(createOutputConfiguration(it)) }
                     },
                     Executor { handler.post(it) },
                     object : CameraCaptureSession.StateCallback() {
@@ -3995,6 +4020,7 @@ class Camera2Controller(private val context: Context) {
             val outputConfigs = buildList {
                 add(createOutputConfiguration(surface))
                 companionSurface?.let { add(createOutputConfiguration(it)) }
+                rearPreviewSurface?.let { add(createOutputConfiguration(it)) }
                 reader?.surface?.let { captureSurface ->
                     add(createOutputConfiguration(captureSurface).apply {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

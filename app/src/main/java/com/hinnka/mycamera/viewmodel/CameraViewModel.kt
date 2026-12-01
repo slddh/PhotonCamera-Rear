@@ -1578,6 +1578,30 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     private var dolbyPreviewSurface: android.view.Surface? = null
     fun isDolbyOpenGateAvailable(): Boolean = cameraController.isDolbySizeSupported(4096, 3072)
 
+    // ---- Rear display (secondary screen) preview ----
+    /** Whether rear-display preview is requested by the user. */
+    var rearPreviewEnabled by mutableStateOf(false)
+        private set
+    /** True while the rear-display Presentation has a live camera surface. */
+    var rearPreviewReady by mutableStateOf(false)
+        private set
+
+    fun updateRearPreviewEnabled(enabled: Boolean) {
+        if (rearPreviewEnabled == enabled) return
+        rearPreviewEnabled = enabled
+        if (!enabled) {
+            rearPreviewReady = false
+            cameraController.setRearPreviewSurface(null)
+        }
+        PLog.i(TAG, "Rear preview enabled=$enabled")
+        com.hinnka.mycamera.reardisplay.RearDisplayBridge.onEnabledChange?.invoke(enabled)
+    }
+
+    fun setRearPreviewSurface(surface: android.view.Surface?) {
+        cameraController.setRearPreviewSurface(surface)
+        rearPreviewReady = surface != null
+    }
+
     fun updateDolbyVideoEnabled(enabled: Boolean) {
         if (state.value.videoRecordingState.isRecording || state.value.videoRecordingState.isProcessing) return
         if (enabled && (android.os.Build.VERSION.SDK_INT < 33 ||

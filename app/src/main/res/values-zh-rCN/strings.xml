@@ -1538,4 +1538,7 @@
     <string name="dv_opengate_note">4096×3072；是否覆盖完整传感器画幅及录像稳定性尚未验证。</string>
     <string name="dv_high_bitrate_note">50 Mbps 以上为实验选项，回放兼容性与长时间录制尚未验证。</string>
     <string name="dv_integrated_description">主摄、AAC 声音，保存至 DCIM/PhotonCamera。此模式不支持 LUT、Log 和防抖。</string>
+    <string name="rear_preview_title">背屏取景</string>
+    <string name="rear_preview_description">在手机背屏显示实时画面，可用主摄自拍。</string>
+    <string name="rear_preview_unavailable">此设备不支持背屏取景。</string>
 </resources>

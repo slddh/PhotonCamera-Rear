@@ -1572,4 +1572,7 @@
     <string name="dv_opengate_note">4096×3072; full sensor field of view and recording stability are not yet verified.</string>
     <string name="dv_high_bitrate_note">Bitrates above 50 Mbps are experimental; playback compatibility and sustained recording are not yet verified.</string>
     <string name="dv_integrated_description">Main camera, AAC audio, saved to DCIM/PhotonCamera. LUTs, Log and stabilization are unavailable in this mode.</string>
+    <string name="rear_preview_title">Rear display preview</string>
+    <string name="rear_preview_description">Show live view on the back screen for selfies with the main camera.</string>
+    <string name="rear_preview_unavailable">Rear display not available on this device.</string>
 </resources>

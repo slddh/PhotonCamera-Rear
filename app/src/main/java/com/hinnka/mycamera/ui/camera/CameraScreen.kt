@@ -2130,6 +2130,11 @@ fun CameraScreen(
             },
             useMultipleExposure = useMultipleExposure,
             onMultipleExposureToggle = { viewModel.setUseMultipleExposure(it) },
+            rearPreviewEnabled = viewModel.rearPreviewEnabled,
+            rearPreviewAvailable = remember {
+                com.hinnka.mycamera.reardisplay.RearDisplayProbe.scan("CameraScreen").isNotEmpty()
+            },
+            onRearPreviewEnabledChange = { viewModel.updateRearPreviewEnabled(it) },
             contentTopPadding = CameraTopBarBaseTopPadding + topSafePadding
         )
 

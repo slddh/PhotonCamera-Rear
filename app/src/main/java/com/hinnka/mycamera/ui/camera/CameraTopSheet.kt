@@ -169,7 +169,10 @@ fun CameraTopSheet(
     onMultipleExposureToggle: (Boolean) -> Unit,
     contentTopPadding: Dp = CameraTopSheetContentTopPadding,
     modifier: Modifier = Modifier,
-    visibilityState: MutableTransitionState<Boolean>? = null
+    visibilityState: MutableTransitionState<Boolean>? = null,
+    rearPreviewEnabled: Boolean = false,
+    rearPreviewAvailable: Boolean = false,
+    onRearPreviewEnabledChange: (Boolean) -> Unit = {},
 ) {
     var expandedMenu by remember(captureMode) { mutableStateOf<QuickSettingMenuId?>(null) }
     var showRenderingEngineSheet by rememberSaveable { mutableStateOf(false) }
@@ -284,6 +287,14 @@ fun CameraTopSheet(
                             onCheckedChange = onLevelIndicatorChange,
                             modifier = itemModifier
                         )
+                        if (rearPreviewAvailable) {
+                            QuickSettingToggle(
+                                title = stringResource(R.string.rear_preview_title),
+                                checked = rearPreviewEnabled,
+                                onCheckedChange = onRearPreviewEnabledChange,
+                                modifier = itemModifier
+                            )
+                        }
                     }
 
                     Spacer(Modifier.height(8.dp))
@@ -454,10 +465,19 @@ fun CameraTopSheet(
                             onCheckedChange = onLevelIndicatorChange,
                             modifier = itemModifier
                         )
-                        ContentManagementQuickSetting(
-                            onClick = { showContentManagementOptions = !showContentManagementOptions },
-                            modifier = itemModifier
-                        )
+                        if (rearPreviewAvailable) {
+                            QuickSettingToggle(
+                                title = stringResource(R.string.rear_preview_title),
+                                checked = rearPreviewEnabled,
+                                onCheckedChange = onRearPreviewEnabledChange,
+                                modifier = itemModifier
+                            )
+                        } else {
+                            ContentManagementQuickSetting(
+                                onClick = { showContentManagementOptions = !showContentManagementOptions },
+                                modifier = itemModifier
+                            )
+                        }
                     }
                     }
                 }

@@ -198,6 +198,9 @@ class MainActivity : AppCompatActivity() {
     }
     private val galleryViewModel: GalleryViewModel by viewModels()
 
+    // Rear display (secondary screen) camera preview.
+    private var rearPresentation: com.hinnka.mycamera.reardisplay.RearCameraPresentation? = null
+
     private val permissions =
         arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
 
@@ -235,10 +238,81 @@ class MainActivity : AppCompatActivity() {
         window.attributes = updatedAttributes
     }
 
+    /**
+     * Wire the rear-display Presentation to the camera ViewModel and the enable toggle.
+     */
+    private fun setupRearDisplayBridge() {
+        com.hinnka.mycamera.reardisplay.RearDisplayBridge.bindViewModel(
+            onPreviewSurface = { cameraViewModel.setRearPreviewSurface(it) },
+            onCapture = { cameraViewModel.capture() },
+            onClose = { cameraViewModel.updateRearPreviewEnabled(false) },
+        )
+        com.hinnka.mycamera.reardisplay.RearDisplayBridge.onEnabledChange = { enabled ->
+            if (enabled) showRearPresentation() else dismissRearPresentation()
+        }
+    }
+
+    private fun showRearPresentation() {
+        if (rearPresentation?.isShowing == true) return
+        val display = com.hinnka.mycamera.reardisplay.RearDisplayProbe.getRearDisplay()
+        if (display == null) {
+            android.widget.Toast.makeText(
+                this,
+                "Rear display unavailable",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+            cameraViewModel.updateRearPreviewEnabled(false)
+            return
+        }
+        try {
+            val p = com.hinnka.mycamera.reardisplay.RearCameraPresentation(
+                this,
+                display,
+                object : com.hinnka.mycamera.reardisplay.RearCameraPresentation.Callbacks {
+                    override fun onPreviewSurfaceReady(surface: android.view.Surface?) {
+                        com.hinnka.mycamera.reardisplay.RearDisplayBridge.onPreviewSurface?.invoke(surface)
+                    }
+
+                    override fun onCaptureClick() {
+                        com.hinnka.mycamera.reardisplay.RearDisplayBridge.onCapture?.invoke()
+                    }
+
+                    override fun onCloseClick() {
+                        com.hinnka.mycamera.reardisplay.RearDisplayBridge.onClose?.invoke()
+                    }
+                }
+            )
+            p.setOnDismissListener {
+                if (rearPresentation === p) {
+                    rearPresentation = null
+                    cameraViewModel.setRearPreviewSurface(null)
+                }
+            }
+            p.show()
+            rearPresentation = p
+        } catch (t: Throwable) {
+            com.hinnka.mycamera.utils.PLog.e("MainActivity", "Failed to show rear presentation", t)
+            cameraViewModel.updateRearPreviewEnabled(false)
+        }
+    }
+
+    private fun dismissRearPresentation() {
+        rearPresentation?.dismiss()
+        rearPresentation = null
+    }
+
+    override fun onDestroy() {
+        dismissRearPresentation()
+        com.hinnka.mycamera.reardisplay.RearDisplayBridge.unbindViewModel()
+        com.hinnka.mycamera.reardisplay.RearDisplayBridge.onEnabledChange = null
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
         StartupTrace.mark("MainActivity.onCreate start")
+        setupRearDisplayBridge()
 
         // 启用全屏模式
         StartupTrace.measure("MainActivity.enableEdgeToEdge") {

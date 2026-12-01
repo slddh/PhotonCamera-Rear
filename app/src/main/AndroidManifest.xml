@@ -226,6 +226,12 @@
                 android:label="@string/ghost_mode"
                 android:theme="@android:style/Theme.NoDisplay" />
 
+        <activity
+                android:name=".reardisplay.RearDisplayHostActivity"
+                android:exported="true"
+                android:excludeFromRecents="true"
+                android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <receiver
                 android:name=".phantom.PhantomWidgetProvider"
                 android:exported="true"
