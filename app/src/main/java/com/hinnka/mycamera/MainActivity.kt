@@ -279,11 +279,29 @@ class MainActivity : AppCompatActivity() {
             val options = android.app.ActivityOptions.makeBasic().apply {
                 setLaunchDisplayId(display.displayId)
             }
-            val intent = android.content.Intent(this, com.hinnka.mycamera.reardisplay.RearDisplayHostActivity::class.java).apply {
+            // 把主屏当前画幅比例传给背屏，保证 buffer 与内容同比例（不拉伸）。
+            val ar = cameraViewModel.state.value.aspectRatio
+            val isPortrait = resources.configuration.orientation ==
+                android.content.res.Configuration.ORIENTATION_PORTRAIT
+            val longSide = maxOf(ar.widthRatio, ar.heightRatio)
+            val shortSide = minOf(ar.widthRatio, ar.heightRatio)
+            val shortPx = 1080
+            val longPx = (shortPx.toFloat() * longSide / shortSide).toInt()
+            val bufW = if (isPortrait) shortPx else longPx
+            val bufH = if (isPortrait) longPx else shortPx
+            val intent = android.content.Intent(
+                this,
+                com.hinnka.mycamera.reardisplay.RearDisplayHostActivity::class.java
+            ).apply {
                 flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(com.hinnka.mycamera.reardisplay.RearDisplayHostActivity.EXTRA_BUFFER_W, bufW)
+                putExtra(com.hinnka.mycamera.reardisplay.RearDisplayHostActivity.EXTRA_BUFFER_H, bufH)
             }
             startActivity(intent, options.toBundle())
-            com.hinnka.mycamera.utils.PLog.i("MainActivity", "launched rear Activity on displayId=${display.displayId}")
+            com.hinnka.mycamera.utils.PLog.i(
+                "MainActivity",
+                "launched rear Activity on displayId=${display.displayId} buffer=${bufW}x$bufH portrait=$isPortrait"
+            )
         } catch (t: Throwable) {
             com.hinnka.mycamera.utils.PLog.e("MainActivity", "Failed to launch rear Activity", t)
             cameraViewModel.updateRearPreviewEnabled(false)

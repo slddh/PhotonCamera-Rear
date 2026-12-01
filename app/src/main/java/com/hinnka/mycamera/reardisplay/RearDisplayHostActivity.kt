@@ -24,13 +24,15 @@ class RearDisplayHostActivity : AppCompatActivity() {
     private var previewW = 0
     private var previewH = 0
     private var frameCount = 0
+    private var rearBufferW = REAR_BUFFER_W
+    private var rearBufferH = REAR_BUFFER_H
 
     private val listener = object : TextureView.SurfaceTextureListener {
         override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
-            st.setDefaultBufferSize(REAR_BUFFER_W, REAR_BUFFER_H)
-            previewW = REAR_BUFFER_W
-            previewH = REAR_BUFFER_H
-            PLog.i(TAG, "surfaceTexture available view=${width}x$height buffer=${REAR_BUFFER_W}x$REAR_BUFFER_H -> attach")
+            st.setDefaultBufferSize(rearBufferW, rearBufferH)
+            previewW = rearBufferW
+            previewH = rearBufferH
+            PLog.i(TAG, "surfaceTexture available view=${width}x$height buffer=${rearBufferW}x$rearBufferH -> attach")
             RearDisplayBridge.onPreviewSurface?.invoke(android.view.Surface(st))
         }
 
@@ -68,25 +70,29 @@ class RearDisplayHostActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        PLog.i(TAG, "onCreate displayId=${display?.displayId}")
+        rearBufferW = intent.getIntExtra(EXTRA_BUFFER_W, REAR_BUFFER_W)
+        rearBufferH = intent.getIntExtra(EXTRA_BUFFER_H, REAR_BUFFER_H)
+        PLog.i(TAG, "onCreate displayId=${display?.displayId} buffer=${rearBufferW}x$rearBufferH")
 
-        // 一次性按背屏窗口尺寸与 4:3 比例算好 TextureView 尺寸（centerCrop），之后不再改动，
-        // 避免运行期修改 layoutParams 触发 TextureView 重建 Surface 导致相机帧中断。
+        // 一次性按背屏窗口与相机画面比例算好 TextureView 尺寸（fitCenter：等比显示、留黑边），
+        // 之后不再改动，避免运行期修改 layoutParams 触发 TextureView 重建 Surface。
         val bounds = windowManager.currentWindowMetrics.bounds
         val cw = bounds.width()
         val ch = bounds.height()
-        val bufferRatio = REAR_BUFFER_W.toFloat() / REAR_BUFFER_H.toFloat()
+        val bufferRatio = rearBufferW.toFloat() / rearBufferH.toFloat()
         val containerRatio = if (ch > 0) cw.toFloat() / ch.toFloat() else bufferRatio
         val tw: Int
         val th: Int
         if (containerRatio > bufferRatio) {
-            tw = cw
-            th = (cw / bufferRatio).toInt()
-        } else {
+            // 容器更宽：高度填满，左右留黑
             th = ch
             tw = (ch * bufferRatio).toInt()
+        } else {
+            // 容器更高：宽度填满，上下留黑
+            tw = cw
+            th = (cw / bufferRatio).toInt()
         }
-        PLog.i(TAG, "layout window=${cw}x$ch ratio=$containerRatio tv=${tw}x$th")
+        PLog.i(TAG, "layout window=${cw}x$ch bufferRatio=$bufferRatio tv=${tw}x$th (fitCenter)")
 
         textureView = TextureView(this).apply {
             isOpaque = true
@@ -186,8 +192,10 @@ class RearDisplayHostActivity : AppCompatActivity() {
     companion object {
         private const val TAG = "RearDisplayHost"
         private const val MATCH_PARENT = FrameLayout.LayoutParams.MATCH_PARENT
-        private const val REAR_BUFFER_W = 960
-        private const val REAR_BUFFER_H = 720
+        private const val REAR_BUFFER_W = 1080
+        private const val REAR_BUFFER_H = 1440
+        const val EXTRA_BUFFER_W = "rear_buffer_w"
+        const val EXTRA_BUFFER_H = "rear_buffer_h"
         const val ACTION_CLOSE_REAR = "com.hinnka.mycamera.debug.CLOSE_REAR_ACTIVITY"
     }
 }
