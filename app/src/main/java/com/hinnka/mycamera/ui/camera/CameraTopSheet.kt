@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.hinnka.mycamera.ui.theme.AccentColor
 import com.hinnka.mycamera.ui.theme.DarkSurface
+import com.hinnka.mycamera.ui.theme.OnAccentColor
 import com.hinnka.mycamera.ui.theme.TextSecondary
 import com.hinnka.mycamera.R
 import com.hinnka.mycamera.camera.AspectRatio
@@ -96,6 +97,16 @@ fun CameraTopSheet(
     visible: Boolean,
     backdrop: LiquidGlassBackdrop,
     captureMode: CaptureMode,
+    dolbyEnabled: Boolean,
+    dolbyAvailable: Boolean,
+    dolbyOpenGate: Boolean,
+    dolbyOpenGateAvailable: Boolean,
+    dolbyBitrateMbps: Int,
+    dolbyBitratesMbps: List<Int>,
+    dolbySettingsEnabled: Boolean,
+    onDolbyEnabledChange: (Boolean) -> Unit,
+    onDolbyOpenGateChange: (Boolean) -> Unit,
+    onDolbyBitrateChange: (Int) -> Unit,
     aspectRatio: AspectRatio,
     topSheetAspectRatios: List<AspectRatio>,
     onAspectRatioChange: (AspectRatio) -> Unit,
@@ -327,6 +338,69 @@ fun CameraTopSheet(
                         )
                     }
                 } else {
+                    if (dolbyAvailable) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(stringResource(R.string.dv_title), color = Color.White, modifier = Modifier.weight(1f))
+                            Switch(
+                                checked = dolbyEnabled,
+                                onCheckedChange = onDolbyEnabledChange,
+                                enabled = dolbySettingsEnabled
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
+                    if (dolbyEnabled) {
+                        SectionLabel(title = stringResource(R.string.dv_integrated_format))
+                        Text(
+                            stringResource(R.string.dv_integrated_description),
+                            color = Color.White.copy(alpha = 0.75f),
+                            fontSize = 12.sp
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            VideoOptionChip(
+                                title = "16:9 · 4K",
+                                selected = !dolbyOpenGate,
+                                onClick = { if (dolbySettingsEnabled) onDolbyOpenGateChange(false) }
+                            )
+                            if (dolbyOpenGateAvailable) {
+                                VideoOptionChip(
+                                    title = stringResource(R.string.dv_opengate_experimental),
+                                    selected = dolbyOpenGate,
+                                    onClick = { if (dolbySettingsEnabled) onDolbyOpenGateChange(true) }
+                                )
+                            }
+                        }
+                        if (dolbyOpenGate) {
+                            Text(
+                                stringResource(R.string.dv_opengate_note),
+                                color = Color.White.copy(alpha = 0.75f),
+                                fontSize = 12.sp
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        SectionLabel(title = stringResource(R.string.video_bitrate_chip))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            dolbyBitratesMbps.forEach { bitrate ->
+                                VideoOptionChip(
+                                    title = "${bitrate}M",
+                                    selected = bitrate == dolbyBitrateMbps,
+                                    onClick = { if (dolbySettingsEnabled) onDolbyBitrateChange(bitrate) }
+                                )
+                            }
+                        }
+                        if (dolbyBitrateMbps > 50) {
+                            Text(
+                                stringResource(R.string.dv_high_bitrate_note),
+                                color = Color.White.copy(alpha = 0.75f),
+                                fontSize = 12.sp
+                            )
+                        }
+                    } else {
                     Spacer(Modifier.height(8.dp))
                     QuickSettingDropdownRow(
                         first = quickSettingMenu(
@@ -384,6 +458,7 @@ fun CameraTopSheet(
                             onClick = { showContentManagementOptions = !showContentManagementOptions },
                             modifier = itemModifier
                         )
+                    }
                     }
                 }
 
@@ -931,4 +1006,39 @@ private fun QuickSettingToggle(
             )
         }
     }
+}
+
+@Composable
+private fun VideoOptionChip(
+    title: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .heightIn(min = 36.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) AccentColor else Color.White.copy(alpha = 0.12f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = title,
+            color = if (selected) OnAccentColor else Color.White,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+        )
+    }
+}
+
+@Composable
+private fun SectionLabel(title: String) {
+    Text(
+        text = title,
+        color = Color.White.copy(alpha = 0.6f),
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Medium,
+        modifier = Modifier.padding(bottom = 12.dp)
+    )
 }

@@ -649,6 +649,127 @@ class Camera2Controller(private val context: Context) {
     val videoRecorder = VideoRecorder(context, realtimeStabilizationCoordinator, sharedEisRgbFrames)
     var onEnhancedStabilizationUnavailable: ((EnhancedStabilizationFallback) -> Unit)? = null
     var onVideoSaved: ((Uri?) -> Unit)? = null
+    var onDolbyFirstFrame: ((Surface) -> Unit)? = null
+    var onDolbyFailure: (() -> Unit)? = null
+    private val dolbyRecorder = com.hinnka.mycamera.video.DolbyVisionRecorder(context) { what, extra ->
+        cameraHandler?.post { if (dolbyRecord != null) failDolby("Recorder error $what/$extra") }
+    }
+    @Volatile private var dolbyPreview: Surface? = null
+    @Volatile private var dolbyRecord: Surface? = null
+    private var dolbyRecorderStarted = false
+    private var dolbyBitrateMbps = 40
+    private var dolbyWidth = 3840
+    private var dolbyHeight = 2160
+    private var dolbyFirstFramePending = false
+
+    fun isDolbySizeSupported(width: Int, height: Int): Boolean {
+        if (Build.VERSION.SDK_INT < 33 || !Build.DEVICE.equals("popsicle", ignoreCase = true)) return false
+        return try {
+            val chars = cameraManager.getCameraCharacteristics("0")
+            val profiles = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES)
+            val sizes = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                ?.getOutputSizes(android.media.MediaRecorder::class.java)
+            profiles?.supportedProfiles?.contains(android.hardware.camera2.params.DynamicRangeProfiles.DOLBY_VISION_10B_HDR_OEM) == true &&
+                sizes?.any { it.width == width && it.height == height } == true &&
+                com.hinnka.mycamera.video.DolbyVisionRecorder.supportedBitratesMbps(width, height).isNotEmpty()
+        } catch (_: Exception) { false }
+    }
+    fun setDolbyPreviewSurface(surface: Surface?, bitrateMbps: Int = 40, width: Int = 3840, height: Int = 2160) {
+        val handler = cameraHandler ?: return
+        if (Looper.myLooper() != handler.looper) {
+            handler.post { setDolbyPreviewSurface(surface, bitrateMbps, width, height) }
+            return
+        }
+        if (surface === dolbyPreview && width == dolbyWidth && height == dolbyHeight) {
+            if (!_state.value.videoRecordingState.isRecording && !_state.value.videoRecordingState.isProcessing) {
+                dolbyBitrateMbps = bitrateMbps
+            }
+            return
+        }
+        if (surface == null && dolbyRecord != null) {
+            dolbyPreview = null
+            stopDolbyRecording(false)
+        } else if (_state.value.videoRecordingState.isRecording || _state.value.videoRecordingState.isProcessing) return
+        dolbyPreview = surface
+        dolbyBitrateMbps = bitrateMbps
+        dolbyWidth = width
+        dolbyHeight = height
+        if (cameraDevice != null && previewSurface != null) createPreviewSession()
+    }
+
+    private fun abortDolbyRecording() {
+        dolbyRecorder.abort()
+        dolbyRecord = null
+        dolbyRecorderStarted = false
+        stopVideoRecordingTicker()
+        _state.update { it.copy(videoRecordingState = VideoRecordingState()) }
+    }
+
+    private fun failDolby(reason: String, error: Exception? = null) {
+        PLog.e(TAG, "Dolby Vision: $reason", error)
+        ++previewSessionGeneration
+        safeCloseCaptureSession(captureSession, "Dolby failure")
+        captureSession = null
+        abortDolbyRecording()
+        onCameraError?.invoke(-1, context.getString(com.hinnka.mycamera.R.string.dv_failed), false)
+        onDolbyFailure?.invoke()
+    }
+
+    private fun createDolbySession(openGeneration: Long) {
+        val handler = cameraHandler ?: return
+        val device = cameraDevice ?: return
+        val preview = dolbyPreview ?: return
+        val profiles = if (Build.VERSION.SDK_INT >= 33) getActiveOpenCameraCharacteristics()?.get(CameraCharacteristics.REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES) else null
+        if (Build.VERSION.SDK_INT < 33 || !Build.DEVICE.equals("popsicle", ignoreCase = true) || !preview.isValid || activeOpenCameraId != "0" ||
+            profiles?.supportedProfiles?.contains(android.hardware.camera2.params.DynamicRangeProfiles.DOLBY_VISION_10B_HDR_OEM) != true) {
+            failDolby("Unsupported camera or preview")
+            return
+        }
+        val sessionGeneration = ++previewSessionGeneration
+        invalidateCaptureSession(captureSession, "Dolby session replacement")
+        val record = dolbyRecord
+        try {
+            val outputs = listOfNotNull(preview, record).map { target ->
+                OutputConfiguration(target).apply {
+                    setDynamicRangeProfile(android.hardware.camera2.params.DynamicRangeProfiles.DOLBY_VISION_10B_HDR_OEM)
+                }
+            }
+            val request = device.createCaptureRequest(if (record == null) CameraDevice.TEMPLATE_PREVIEW else CameraDevice.TEMPLATE_RECORD).apply {
+                addTarget(preview)
+                record?.let(::addTarget)
+                set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
+            }
+            val config = SessionConfiguration(SessionConfiguration.SESSION_REGULAR, outputs,
+                Executor { handler.post(it) }, object : CameraCaptureSession.StateCallback() {
+                    override fun onConfigured(session: CameraCaptureSession) {
+                        if (openGeneration != cameraOpenGeneration || sessionGeneration != previewSessionGeneration || preview !== dolbyPreview) {
+                            session.close(); return
+                        }
+                        captureSession = session
+                        previewRequestBuilder = request
+                        try {
+                            dolbyFirstFramePending = true
+                            session.setRepeatingRequest(request.build(), previewCallback, handler)
+                            if (record != null && !dolbyRecorderStarted) {
+                                dolbyRecorder.start()
+                                dolbyRecorderStarted = true
+                                videoRecordingPausedMs = 0L
+                                startVideoRecordingTicker()
+                            }
+                            _state.update { it.copy(isPreviewActive = true) }
+                        } catch (error: Exception) { session.close(); failDolby("Unable to start session", error) }
+                    }
+                    override fun onClosed(session: CameraCaptureSession) {
+                        invalidateCaptureSession(session, "Dolby session closed")
+                    }
+                    override fun onConfigureFailed(session: CameraCaptureSession) {
+                        session.close()
+                        if (openGeneration == cameraOpenGeneration && sessionGeneration == previewSessionGeneration) failDolby("Session rejected")
+                    }
+                })
+            device.createCaptureSession(config)
+        } catch (error: Exception) { failDolby("Unable to configure session", error) }
+    }
     private var previousVideoStabilizationMode = VideoStabilizationMode.OIS
     private val enhancedStabilizationUnavailableCameraIds =
         ConcurrentHashMap.newKeySet<String>()
@@ -1547,6 +1668,10 @@ class Camera2Controller(private val context: Context) {
                 }
             }
 
+            if (session === captureSession && dolbyFirstFramePending && dolbyPreview != null) {
+                dolbyFirstFramePending = false
+                dolbyPreview?.let { onDolbyFirstFrame?.invoke(it) }
+            }
             lastCaptureResult = result
             logVideoCaptureStats(result)
             if (session === captureSession) updateEnginePreviewSource(result)
@@ -2692,6 +2817,8 @@ class Camera2Controller(private val context: Context) {
         resetVideoState: Boolean = true
     ) {
         cameraOpenGeneration++
+        if (dolbyRecord != null) abortDolbyRecording()
+        if (dolbyPreview != null) onDolbyFailure?.invoke()
         videoRecorder.forceStop()
         stopVideoRecordingTicker()
         clearCameraSessionState(reason)
@@ -2740,6 +2867,8 @@ class Camera2Controller(private val context: Context) {
         } else {
             PLog.e(TAG, "Preview session failed: $reason")
         }
+        if (dolbyRecord != null) abortDolbyRecording()
+        if (dolbyPreview != null) onDolbyFailure?.invoke()
         if (videoRecorder.isRecording()) {
             videoRecorder.forceStop()
             stopVideoRecordingTicker()
@@ -2837,6 +2966,7 @@ class Camera2Controller(private val context: Context) {
             characteristics = resolvedCharacteristics,
             requestedConfig = requestedConfig,
             algorithmicStabilizationSupported = cameraSupported && !runtimeUnavailable,
+            cameraId = openCameraId,
         )
         val enhancedFallbackMode = if (
             requestedConfig.stabilizationMode == VideoStabilizationMode.ENHANCED &&
@@ -3692,6 +3822,10 @@ class Camera2Controller(private val context: Context) {
             return
         }
         val device = cameraDevice ?: return
+        if (dolbyPreview != null && _state.value.captureMode == CaptureMode.VIDEO) {
+            createDolbySession(openGeneration)
+            return
+        }
         try {
             configureVideoPreviewSurface()
         } catch (error: Exception) {
@@ -7919,11 +8053,57 @@ class Camera2Controller(private val context: Context) {
         mirrorFrontCameraEnabled = enabled
     }
 
+    private fun startDolbyRecording(orientationOffsetDegrees: Int) {
+        val handler = cameraHandler ?: return
+        if (Looper.myLooper() != handler.looper) {
+            handler.post { startDolbyRecording(orientationOffsetDegrees) }; return
+        }
+        if (dolbyPreview == null || cameraDevice == null || _state.value.videoRecordingState.isRecording) return
+        try {
+            val chars = checkNotNull(getActiveOpenCameraCharacteristics())
+            val profiles = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES)
+            check(Build.VERSION.SDK_INT >= 33 && activeOpenCameraId == "0" &&
+                profiles?.supportedProfiles?.contains(android.hardware.camera2.params.DynamicRangeProfiles.DOLBY_VISION_10B_HDR_OEM) == true)
+            val sizes = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)?.getOutputSizes(android.media.MediaRecorder::class.java)
+            check(sizes?.any { it.width == dolbyWidth && it.height == dolbyHeight } == true)
+            val sensor = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
+            val orientation = Math.floorMod(sensor + OrientationObserver.captureRotationDegrees.toInt() + orientationOffsetDegrees, 360)
+            dolbyRecord = dolbyRecorder.prepare(orientation, dolbyBitrateMbps, dolbyWidth, dolbyHeight)
+            _state.update { it.copy(videoRecordingState = VideoRecordingState(isRecording = true, elapsedMs = 0L)) }
+            createPreviewSession()
+        } catch (error: Exception) { failDolby("Unable to prepare recording", error) }
+    }
+
+    private fun stopDolbyRecording(restorePreview: Boolean = true) {
+        val handler = cameraHandler ?: return
+        if (Looper.myLooper() != handler.looper) { handler.post { stopDolbyRecording(restorePreview) }; return }
+        if (dolbyRecord == null) return
+        ++previewSessionGeneration
+        try { captureSession?.stopRepeating() } catch (_: Exception) { }
+        safeCloseCaptureSession(captureSession, "Dolby recording stopped")
+        captureSession = null
+        stopVideoRecordingTicker()
+        val wasStarted = dolbyRecorderStarted
+        dolbyRecorderStarted = false
+        dolbyRecord = null
+        if (wasStarted) {
+            try {
+                val uri = dolbyRecorder.stop()
+                _state.update { it.copy(videoRecordingState = VideoRecordingState()) }
+                onVideoSaved?.invoke(uri)
+            } catch (error: Exception) { failDolby("Unable to finish recording", error) }
+        } else abortDolbyRecording()
+        if (restorePreview && cameraDevice != null && dolbyPreview != null) createPreviewSession()
+    }
     fun startVideoRecording(
         creativeLutConfig: LutConfig? = null,
         creativeRecipeParams: ColorRecipeParams? = null,
         orientationOffsetDegrees: Int = 0
     ) {
+        if (dolbyPreview != null) {
+            startDolbyRecording(orientationOffsetDegrees)
+            return
+        }
         if (_state.value.captureMode != CaptureMode.VIDEO ||
             _state.value.videoRecordingState.isRecording ||
             _state.value.videoRecordingState.isProcessing
@@ -8105,6 +8285,7 @@ class Camera2Controller(private val context: Context) {
         videoRecorder.requestFrameSnapshot(onCaptured)
 
     fun pauseVideoRecording() {
+        if (dolbyRecord != null) { cameraHandler?.post { try { dolbyRecorder.pause(); videoRecordingPauseStartElapsedMs = SystemClock.elapsedRealtime(); _state.update { it.copy(videoRecordingState = it.videoRecordingState.copy(isPaused = true)) } } catch (e: Exception) { failDolby("Pause failed", e) } }; return }
         if (!_state.value.videoRecordingState.isRecording || _state.value.videoRecordingState.isPaused) return
         if (_state.value.videoConfig.effectiveInputMode == VideoInputMode.OES &&
             !updateOesVideoRepeatingTarget(false)
@@ -8117,6 +8298,7 @@ class Camera2Controller(private val context: Context) {
     }
 
     fun resumeVideoRecording() {
+        if (dolbyRecord != null) { cameraHandler?.post { try { dolbyRecorder.resume(); videoRecordingPausedMs += SystemClock.elapsedRealtime() - videoRecordingPauseStartElapsedMs; _state.update { it.copy(videoRecordingState = it.videoRecordingState.copy(isPaused = false)) } } catch (e: Exception) { failDolby("Resume failed", e) } }; return }
         if (!_state.value.videoRecordingState.isRecording || !_state.value.videoRecordingState.isPaused) return
         if (_state.value.videoConfig.effectiveInputMode == VideoInputMode.OES &&
             !updateOesVideoRepeatingTarget(true)
@@ -8128,7 +8310,8 @@ class Camera2Controller(private val context: Context) {
         )
     }
 
-    fun stopVideoRecording() {
+    fun stopVideoRecording(restorePreview: Boolean = true) {
+        if (dolbyRecord != null) { stopDolbyRecording(restorePreview); return }
         if (!_state.value.videoRecordingState.isRecording) return
         videoCaptureStatsWindowStartMs = 0L
         videoCaptureStatsFrames = 0
@@ -9792,7 +9975,7 @@ class Camera2Controller(private val context: Context) {
                 PLog.d(TAG, "Closing camera while keeping active video recording")
             }
             if (_state.value.videoRecordingState.isRecording && !keepVideoRecording) {
-                stopVideoRecording()
+                stopVideoRecording(restorePreview = false)
             } else if (!keepVideoRecording && !_state.value.videoRecordingState.isProcessing) {
                 videoRecorder.forceStop()
                 stopVideoRecordingTicker()

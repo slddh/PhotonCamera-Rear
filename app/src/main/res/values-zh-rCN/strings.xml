@@ -1522,4 +1522,20 @@
     <string name="camera_looks_more">更多</string>
     <string name="camera_looks_collapse">收起</string>
     <string name="camera_white_balance_auto">自动</string>
+    <string name="dv_title">杜比视界录像（实验）</string>
+    <string name="dv_description">主摄 4K 30 帧直录 HDR，不应用 LUT 和色彩配方。</string>
+    <string name="dv_start">开始录像</string>
+    <string name="dv_stop">停止录像</string>
+    <string name="dv_preparing">正在准备相机…</string>
+    <string name="dv_ready">已就绪：4K 30 帧</string>
+    <string name="dv_recording">正在录像</string>
+    <string name="dv_saved">视频已保存到 DCIM/PhotonCamera</string>
+    <string name="dv_failed">杜比视界录像失败，请检查设备支持和相机权限。</string>
+    <string name="dv_permission">需要相机和麦克风权限。</string>
+    <string name="dv_unsupported">设备未开放所需的杜比视界相机配置。</string>
+    <string name="dv_integrated_format">杜比视界 · 4K 30 帧</string>
+    <string name="dv_opengate_experimental">4:3 · 实验</string>
+    <string name="dv_opengate_note">4096×3072；是否覆盖完整传感器画幅及录像稳定性尚未验证。</string>
+    <string name="dv_high_bitrate_note">50 Mbps 以上为实验选项，回放兼容性与长时间录制尚未验证。</string>
+    <string name="dv_integrated_description">主摄、AAC 声音，保存至 DCIM/PhotonCamera。此模式不支持 LUT、Log 和防抖。</string>
 </resources>

@@ -578,7 +578,9 @@ fun CameraScreen(
     }
 
     val previewSize = state.currentPreviewSize
-    val previewAspectRatio = state.getPreviewAspectRatio()
+    val previewAspectRatio = if (viewModel.dolbyVideoEnabled) {
+        if (viewModel.dolbyVideoOpenGate) 3f / 4f else 9f / 16f
+    } else state.getPreviewAspectRatio()
     val previewTransitionCoverFractionState = animateFloatAsState(
         targetValue = when {
             previewTransitionActive && !previewTransitionRevealing -> 1f
@@ -795,6 +797,15 @@ fun CameraScreen(
         onDispose {
             activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
+    }
+
+    DisposableEffect(activity, viewModel.dolbyVideoEnabled) {
+        val window = activity?.window
+        val previous = window?.colorMode
+        if (viewModel.dolbyVideoEnabled && android.os.Build.VERSION.SDK_INT >= 26) {
+            window?.colorMode = android.content.pm.ActivityInfo.COLOR_MODE_HDR
+        }
+        onDispose { if (previous != null && android.os.Build.VERSION.SDK_INT >= 26) window?.colorMode = previous }
     }
 
     LaunchedEffect(previewTransitionToken) {
@@ -1046,15 +1057,22 @@ fun CameraScreen(
                 useLivePhoto = state.isLivePhotoEnabled,
                 livePhotoToggleEnabled = !state.ultraHighResolutionEnabled,
                 onLivePhotoToggle = { viewModel.setUseLivePhoto(!state.useLivePhoto) },
-                videoConfig = state.videoConfig,
-                videoCapabilities = state.videoCapabilities,
+                videoConfig = if (viewModel.dolbyVideoEnabled) state.videoConfig.copy(
+                    resolution = if (viewModel.dolbyVideoOpenGate) VideoResolutionPreset.MAX else VideoResolutionPreset.UHD_2160P, fps = VideoFpsPreset.FPS_30,
+                    aspectRatio = if (viewModel.dolbyVideoOpenGate) VideoAspectRatio.OPEN_GATE else VideoAspectRatio.RATIO_16_9, stabilizationMode = VideoStabilizationMode.OFF
+                ) else state.videoConfig,
+                videoCapabilities = if (viewModel.dolbyVideoEnabled) state.videoCapabilities.copy(
+                    availableResolutions = listOf(if (viewModel.dolbyVideoOpenGate) VideoResolutionPreset.MAX else VideoResolutionPreset.UHD_2160P),
+                    availableFps = listOf(VideoFpsPreset.FPS_30),
+                    availableStabilizationModes = listOf(VideoStabilizationMode.OFF), supportsTorch = false
+                ) else state.videoCapabilities,
                 onVideoTorchToggle = { videoTorchEnabled = !state.videoConfig.torchEnabled },
                 onVideoStabilizationModeChange = viewModel::setVideoStabilizationMode,
                 onVideoResolutionClick = {
-                    cycleVideoResolution(state)?.let(viewModel::setVideoResolution)
+                    if (!viewModel.dolbyVideoEnabled) cycleVideoResolution(state)?.let(viewModel::setVideoResolution)
                 },
                 onVideoFpsClick = {
-                    cycleVideoFps(state)?.let(viewModel::setVideoFps)
+                    if (!viewModel.dolbyVideoEnabled) cycleVideoFps(state)?.let(viewModel::setVideoFps)
                 },
                 onSettingsClick = {
                     activePanel = if (activePanel == ActivePanel.SETTINGS) ActivePanel.NONE else ActivePanel.SETTINGS
@@ -1066,11 +1084,12 @@ fun CameraScreen(
         }
 
         val zoomBar = @Composable {
-            if (!showShootingControls || isXpan) {
+            val zoomBarVisible = showShootingControls && !isXpan && !viewModel.dolbyVideoEnabled
+            if (!zoomBarVisible) {
                 SideEffect { zoomBarBounds = null }
             }
             AnimatedVisibility(
-                visible = showShootingControls && !isXpan,
+                visible = zoomBarVisible,
                 enter = fadeIn(tween(120)),
                 exit = ExitTransition.None
             ) {
@@ -1482,6 +1501,30 @@ fun CameraScreen(
                         )
                     }
 
+                    if (isCameraPrepared && viewModel.dolbyVideoEnabled && state.captureMode == CaptureMode.VIDEO) {
+                        key(viewModel.dolbyVideoOpenGate) { androidx.compose.ui.viewinterop.AndroidView(
+                            modifier = Modifier.fillMaxSize(),
+                            factory = { ctx -> android.view.SurfaceView(ctx).apply {
+                                setZOrderMediaOverlay(true)
+                                holder.setFixedSize(1280, if (viewModel.dolbyVideoOpenGate) 960 else 720)
+                                holder.addCallback(object : android.view.SurfaceHolder.Callback {
+                                    private var ownedSurface: android.view.Surface? = null
+                                    override fun surfaceCreated(holder: android.view.SurfaceHolder) { ownedSurface = holder.surface; viewModel.setDolbyPreviewSurface(ownedSurface) }
+                                    override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+                                    override fun surfaceDestroyed(holder: android.view.SurfaceHolder) { viewModel.clearDolbyPreviewSurface(ownedSurface); ownedSurface = null }
+                                })
+                            } }
+                        ) }
+                        Text(
+                            text = if (viewModel.dolbyVideoOpenGate) "Dolby Vision · 4096×3072" else "Dolby Vision · 3840×2160",
+                            color = Color.White,
+                            modifier = Modifier.align(Alignment.TopCenter)
+                                .padding(top = viewfinderTopOverlayPadding + 8.dp)
+                                .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -1829,6 +1872,7 @@ fun CameraScreen(
                     if (state.ultraHighResolutionEnabled && !state.isPreviewActive) {
                         return@Controls
                     }
+                    if (viewModel.dolbyVideoEnabled && !viewModel.dolbyVideoReady && !state.videoRecordingState.isRecording) return@Controls
                     if (state.isRawCaptureEnabled) {
                         if (rawCaptureTapLocked) {
                             return@Controls
@@ -1942,7 +1986,7 @@ fun CameraScreen(
                 },
                 parameterRuler = {
                     AnimatedVisibility(
-                        visible = showParameterRuler,
+                        visible = showParameterRuler && !viewModel.dolbyVideoEnabled,
                         enter = expandVertically(
                             animationSpec = tween(220, easing = FastOutSlowInEasing),
                             expandFrom = Alignment.Bottom
@@ -1965,7 +2009,7 @@ fun CameraScreen(
                 },
                 parameterBar = {
                     AnimatedVisibility(
-                        visible = showShootingControls && !isXpan,
+                        visible = showShootingControls && !isXpan && !viewModel.dolbyVideoEnabled,
                         enter = fadeIn(tween(120)),
                         exit = ExitTransition.None
                     ) {
@@ -1983,6 +2027,16 @@ fun CameraScreen(
             backdrop = panelBackdrop,
             visibilityState = settingsPanelVisibility,
             captureMode = state.captureMode,
+            dolbyEnabled = viewModel.dolbyVideoEnabled,
+            dolbyAvailable = android.os.Build.VERSION.SDK_INT >= 33 && android.os.Build.DEVICE.equals("popsicle", ignoreCase = true),
+            dolbyOpenGate = viewModel.dolbyVideoOpenGate,
+            dolbyOpenGateAvailable = remember(state.currentCameraId) { viewModel.isDolbyOpenGateAvailable() },
+            dolbyBitrateMbps = viewModel.dolbyVideoBitrateMbps,
+            dolbyBitratesMbps = remember(viewModel.dolbyVideoOpenGate) { if (android.os.Build.VERSION.SDK_INT >= 33) runCatching { com.hinnka.mycamera.video.DolbyVisionRecorder.supportedBitratesMbps(if (viewModel.dolbyVideoOpenGate) 4096 else 3840, if (viewModel.dolbyVideoOpenGate) 3072 else 2160) }.getOrDefault(emptyList()) else emptyList() },
+            dolbySettingsEnabled = !state.videoRecordingState.isRecording && !state.videoRecordingState.isProcessing && (viewModel.dolbyVideoEnabled || state.currentCameraId == "0"),
+            onDolbyEnabledChange = viewModel::updateDolbyVideoEnabled,
+            onDolbyOpenGateChange = viewModel::updateDolbyVideoOpenGate,
+            onDolbyBitrateChange = viewModel::updateDolbyVideoBitrateMbps,
             aspectRatio = state.aspectRatio,
             topSheetAspectRatios = topSheetAspectRatios,
             onAspectRatioChange = { runPreviewTransition { viewModel.setAspectRatio(it) } },

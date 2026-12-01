@@ -1567,6 +1567,61 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
     // 保存当前的 SurfaceTexture 以便切换摄像头时重用
     private var currentSurfaceTexture: SurfaceTexture? = null
+    var dolbyVideoEnabled by mutableStateOf(false)
+        private set
+    var dolbyVideoBitrateMbps by mutableStateOf(40)
+        private set
+    var dolbyVideoOpenGate by mutableStateOf(false)
+        private set
+    var dolbyVideoReady by mutableStateOf(false)
+        private set
+    private var dolbyPreviewSurface: android.view.Surface? = null
+    fun isDolbyOpenGateAvailable(): Boolean = cameraController.isDolbySizeSupported(4096, 3072)
+
+    fun updateDolbyVideoEnabled(enabled: Boolean) {
+        if (state.value.videoRecordingState.isRecording || state.value.videoRecordingState.isProcessing) return
+        if (enabled && (android.os.Build.VERSION.SDK_INT < 33 ||
+                !android.os.Build.DEVICE.equals("popsicle", ignoreCase = true) ||
+                state.value.captureMode != CaptureMode.VIDEO || state.value.currentCameraId != "0")) return
+        dolbyVideoEnabled = enabled
+        dolbyVideoReady = false
+        if (!enabled) {
+            dolbyPreviewSurface = null
+            cameraController.setDolbyPreviewSurface(null)
+        }
+    }
+
+    fun setDolbyPreviewSurface(surface: android.view.Surface?) {
+        if (surface != null && !dolbyVideoEnabled) return
+        dolbyVideoReady = false
+        dolbyPreviewSurface = surface
+        cameraController.setDolbyPreviewSurface(surface, dolbyVideoBitrateMbps,
+            if (dolbyVideoOpenGate) 4096 else 3840, if (dolbyVideoOpenGate) 3072 else 2160)
+    }
+
+    fun clearDolbyPreviewSurface(surface: android.view.Surface?) {
+        if (surface === dolbyPreviewSurface) setDolbyPreviewSurface(null)
+    }
+
+    fun updateDolbyVideoOpenGate(enabled: Boolean) {
+        if (state.value.videoRecordingState.isRecording || state.value.videoRecordingState.isProcessing) return
+        if (enabled && !isDolbyOpenGateAvailable()) return
+        val rates = com.hinnka.mycamera.video.DolbyVisionRecorder.supportedBitratesMbps(
+            if (enabled) 4096 else 3840, if (enabled) 3072 else 2160)
+        if (rates.isEmpty()) return
+        if (dolbyVideoBitrateMbps !in rates) dolbyVideoBitrateMbps = rates.first()
+        dolbyVideoReady = false
+        dolbyVideoOpenGate = enabled
+    }
+
+    fun updateDolbyVideoBitrateMbps(value: Int) {
+        if (state.value.videoRecordingState.isRecording || state.value.videoRecordingState.isProcessing) return
+        if (value !in com.hinnka.mycamera.video.DolbyVisionRecorder.supportedBitratesMbps(
+                if (dolbyVideoOpenGate) 4096 else 3840, if (dolbyVideoOpenGate) 3072 else 2160)) return
+        dolbyVideoBitrateMbps = value
+        dolbyPreviewSurface?.let { cameraController.setDolbyPreviewSurface(it, value,
+            if (dolbyVideoOpenGate) 4096 else 3840, if (dolbyVideoOpenGate) 3072 else 2160) }
+    }
     private var cameraScreenResumed = false
     private var cameraNeedsResume = false
     private var cameraOpenInFlight = false
@@ -1785,6 +1840,15 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
         }
+        cameraController.onDolbyFirstFrame = { surface -> viewModelScope.launch {
+            if (dolbyVideoEnabled && surface === dolbyPreviewSurface) dolbyVideoReady = true
+        } }
+        cameraController.onDolbyFailure = { viewModelScope.launch {
+            dolbyVideoReady = false
+            dolbyVideoEnabled = false
+            dolbyPreviewSurface = null
+            cameraController.setDolbyPreviewSurface(null)
+        } }
         cameraController.onVideoSaved = { uri ->
             if (uri != null) {
                 viewModelScope.launch {
@@ -3035,6 +3099,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
     fun capture() {
         if (state.value.captureMode == CaptureMode.VIDEO) {
+            if (dolbyVideoEnabled && !dolbyVideoReady && !state.value.videoRecordingState.isRecording) return
             if (state.value.videoRecordingState.isProcessing) {
                 return
             }
@@ -3348,6 +3413,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
      * 切换摄像头（前后置切换）
      */
     fun switchCamera() {
+        if (dolbyVideoEnabled) return
         cameraController.switchCamera()
         reopenCamera(
             preserveVideoRecording = true
@@ -3359,6 +3425,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
      * 切换到指定的镜头类型
      */
     fun switchToLens(cameraId: String) {
+        if (dolbyVideoEnabled) return
         if (isVideoLensLocked()) return
         val targetCamera = state.value.availableCameras.find { it.cameraId == cameraId }
         syncVendorCaptureSettingsToController()
@@ -3372,6 +3439,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun switchToLensAndSetZoomRatio(cameraId: String, ratio: Float) {
+        if (dolbyVideoEnabled) return
         if (isVideoLensLocked()) {
             setZoomRatio(ratio)
             return
@@ -3576,6 +3644,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         val current = state.value
         if (!current.canSwitchShootingMode()) return
         if (ultraHighResolution && (mode != CaptureMode.PHOTO || !current.ultraHighResolutionSupported)) return
+        if (dolbyVideoEnabled && mode != CaptureMode.VIDEO) updateDolbyVideoEnabled(false)
         shootingModeSwitchJob?.cancel()
         val standardRaw = useRaw.takeUnless { ultraHighResolution }
         val rawNeedsUpdate = standardRaw != null &&
@@ -4924,6 +4993,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun isVideoLensLocked(): Boolean {
+        if (dolbyVideoEnabled) return true
         val currentState = state.value
         return currentState.videoConfig.shouldLockLens(
             captureMode = currentState.captureMode,

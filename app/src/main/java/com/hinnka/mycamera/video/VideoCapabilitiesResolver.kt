@@ -23,6 +23,7 @@ object VideoCapabilitiesResolver {
         characteristics: CameraCharacteristics,
         requestedConfig: VideoConfig,
         algorithmicStabilizationSupported: Boolean = false,
+        cameraId: String? = null,
     ): VideoCapabilitySnapshot {
         // Resolve from one metadata snapshot. Session caches are cleared while reopening,
         // which must not turn a supported user selection into an unsupported capability.
@@ -102,7 +103,17 @@ object VideoCapabilitiesResolver {
         val availableLogProfiles = VideoLogProfile.entries.toList()
 
         val availableStabilizationModes = mutableListOf(VideoStabilizationMode.OFF)
-        if (supportsElectronicStabilization(availableVideoStabilizationModes)) {
+        // On the tested 13 Ultra firmware, camera 3 stalls at full 4:3 video
+        // when system EIS is enabled, even though the HAL advertises the mode.
+        val isBrokenIshtarOpenGateEis = Build.DEVICE.equals("ishtar", ignoreCase = true) &&
+            Build.VERSION.INCREMENTAL == "OS3.0.308.0.WMACNXM" && cameraId == "3" &&
+            requestedConfig.aspectRatio == VideoAspectRatio.OPEN_GATE &&
+            resolvedResolution == VideoResolutionPreset.MAX
+        if (isBrokenIshtarOpenGateEis && requestedConfig.stabilizationMode == VideoStabilizationMode.EIS) {
+            PLog.w(TAG, "System EIS disabled for Xiaomi 13 Ultra camera 3 at Open Gate MAX: " +
+                "the tested firmware stalls on this stream configuration")
+        }
+        if (supportsElectronicStabilization(availableVideoStabilizationModes) && !isBrokenIshtarOpenGateEis) {
             availableStabilizationModes.add(VideoStabilizationMode.EIS)
         }
         if (availableOpticalStabilizationModes.contains(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON)) {
@@ -125,7 +136,7 @@ object VideoCapabilitiesResolver {
             requestedConfig.effectiveInputMode
         ) {
             return resolve(characteristics, requestedConfig.copy(stabilizationMode = resolvedStabilizationMode),
-                algorithmicStabilizationSupported = false)
+                algorithmicStabilizationSupported = false, cameraId = cameraId)
         }
         return VideoCapabilitySnapshot(
             config = requestedConfig.copy(

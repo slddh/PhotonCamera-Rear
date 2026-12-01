@@ -1556,4 +1556,20 @@
     <string name="frequent_filters">Frequent</string>
     <string name="camera_looks_more">More</string>
     <string name="camera_looks_collapse">Collapse</string>
+    <string name="dv_title">Dolby Vision video (experimental)</string>
+    <string name="dv_description">4K 30 fps, main camera. Direct HDR recording; LUTs and recipes are not applied.</string>
+    <string name="dv_start">Record</string>
+    <string name="dv_stop">Stop</string>
+    <string name="dv_preparing">Preparing camera…</string>
+    <string name="dv_ready">Ready: 4K 30 fps</string>
+    <string name="dv_recording">Recording</string>
+    <string name="dv_saved">Video saved to DCIM/PhotonCamera</string>
+    <string name="dv_failed">Dolby Vision recording failed. Check device support and camera permissions.</string>
+    <string name="dv_permission">Camera and microphone permissions are required.</string>
+    <string name="dv_unsupported">This device does not expose the required Dolby Vision camera profile.</string>
+    <string name="dv_integrated_format">Dolby Vision · 4K 30 fps</string>
+    <string name="dv_opengate_experimental">4:3 · experimental</string>
+    <string name="dv_opengate_note">4096×3072; full sensor field of view and recording stability are not yet verified.</string>
+    <string name="dv_high_bitrate_note">Bitrates above 50 Mbps are experimental; playback compatibility and sustained recording are not yet verified.</string>
+    <string name="dv_integrated_description">Main camera, AAC audio, saved to DCIM/PhotonCamera. LUTs, Log and stabilization are unavailable in this mode.</string>
 </resources>
