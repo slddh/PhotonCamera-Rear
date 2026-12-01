@@ -247,19 +247,21 @@ class MainActivity : AppCompatActivity() {
         com.hinnka.mycamera.reardisplay.RearDisplayBridge.onEnabledChange = { enabled ->
             if (enabled) launchRearActivity() else closeRearActivity()
         }
-        // Registered here (not onStart) so commands still arrive while the rear Activity
-        // is in the foreground and this Activity is stopped.
-        runCatching {
-            androidx.core.content.ContextCompat.registerReceiver(
-                this,
-                rearPreviewDebugReceiver,
-                android.content.IntentFilter(ACTION_DEBUG_REAR_PREVIEW).apply {
-                    addAction(ACTION_DEBUG_CAPTURE)
-                    addAction(ACTION_DEBUG_PHOTO)
-                    addAction(ACTION_DEBUG_VIDEO)
-                },
-                androidx.core.content.ContextCompat.RECEIVER_EXPORTED,
-            )
+        // Debug-only control channel (adb broadcast). Never registered in release builds:
+        // an exported receiver would let any app trigger capture or toggle the rear preview.
+        if (BuildConfig.DEBUG) {
+            runCatching {
+                androidx.core.content.ContextCompat.registerReceiver(
+                    this,
+                    rearPreviewDebugReceiver,
+                    android.content.IntentFilter(ACTION_DEBUG_REAR_PREVIEW).apply {
+                        addAction(ACTION_DEBUG_CAPTURE)
+                        addAction(ACTION_DEBUG_PHOTO)
+                        addAction(ACTION_DEBUG_VIDEO)
+                    },
+                    androidx.core.content.ContextCompat.RECEIVER_EXPORTED,
+                )
+            }
         }
     }
 

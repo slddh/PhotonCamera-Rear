@@ -2,6 +2,11 @@
 
 [English](./README_EN.md) | [简体中文](./README_CN.md) | [日本語](./README_JA.md)
 
+> **This is a modified fork.** Based on [bjzhou/PhotonCamera](https://github.com/bjzhou/PhotonCamera)
+> (Apache-2.0). Added: Xiaomi rear-display (妙享背屏) viewfinder and Dolby Vision direct recording.
+> See [FORK_CHANGES.md](./FORK_CHANGES.md) for the full list of changes.
+> 本项目为修改版，改动详见 [FORK_CHANGES.md](./FORK_CHANGES.md)。
+
 [![Google Play](https://img.shields.io/badge/Google%20Play-Get%20it%20on-green?logo=google-play&logoColor=white)](https://play.google.com/store/apps/details?id=com.hinnka.mycamera)
 
 Photon Camera is an open-source Android camera application focused on static photography, designed to simulate the handling and image quality of modern mirrorless digital cameras.
