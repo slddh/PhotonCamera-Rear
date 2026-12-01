@@ -92,6 +92,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import coil.compose.AsyncImage
 import com.hinnka.mycamera.ui.theme.AccentColor
+import com.hinnka.mycamera.ui.theme.OnAccentColor
 import com.hinnka.mycamera.ui.theme.accentContentColor
 import com.hinnka.mycamera.MyCameraApplication
 import com.hinnka.mycamera.R
@@ -330,6 +331,10 @@ fun CameraScreen(
     var rawCaptureTapLocked by remember { mutableStateOf(false) }
     var zoomStopAnimationJob by remember { mutableStateOf<Job?>(null) }
     val lensSwitchTransition = remember(viewModel, scope) { LensSwitchTransitionState(scope, viewModel) }
+    // Whether this device exposes a usable rear display (Xiaomi 17 Pro/Pro Max).
+    val rearPreviewAvailable = remember {
+        com.hinnka.mycamera.reardisplay.RearDisplayProbe.scan("CameraScreen").isNotEmpty()
+    }
 
     DisposableEffect(lensSwitchTransition) {
         onDispose { lensSwitchTransition.cancel() }
@@ -1970,6 +1975,42 @@ fun CameraScreen(
 
             topBar()
 
+            // Prominent rear-display toggle: a tap pill under the top bar, always visible
+            // while shooting controls are shown so users don't have to dig into settings.
+            if (rearPreviewAvailable && showShootingControls) {
+                val rearActive = viewModel.rearPreviewEnabled
+                Surface(
+                    onClick = { viewModel.updateRearPreviewEnabled(!rearActive) },
+                    shape = RoundedCornerShape(50),
+                    color = if (rearActive) AccentColor else Color.Black.copy(alpha = 0.45f),
+                    contentColor = if (rearActive) OnAccentColor else Color.White,
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (rearActive) AccentColor else Color.White.copy(alpha = 0.5f),
+                    ),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 14.dp, top = topBarBottom + 10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.Cameraswitch,
+                            contentDescription = stringResource(R.string.rear_preview_title),
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.rear_preview_title),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+
             CameraBottomControlsLayout(
                 viewfinderBottom = viewfinderTop + cardHeight,
                 capturePlacement = capturePlacement,
@@ -2137,9 +2178,7 @@ fun CameraScreen(
             useMultipleExposure = useMultipleExposure,
             onMultipleExposureToggle = { viewModel.setUseMultipleExposure(it) },
             rearPreviewEnabled = viewModel.rearPreviewEnabled,
-            rearPreviewAvailable = remember {
-                com.hinnka.mycamera.reardisplay.RearDisplayProbe.scan("CameraScreen").isNotEmpty()
-            },
+            rearPreviewAvailable = rearPreviewAvailable,
             onRearPreviewEnabledChange = { viewModel.updateRearPreviewEnabled(it) },
             contentTopPadding = CameraTopBarBaseTopPadding + topSafePadding
         )

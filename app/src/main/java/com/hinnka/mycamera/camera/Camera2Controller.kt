@@ -3864,6 +3864,9 @@ class Camera2Controller(private val context: Context) {
         invalidateCaptureSession(captureSession, "preview session replacement")
         val sessionState = _state.value
         val captureMode = sessionState.captureMode
+        // Decided before the request builder is created (addPreviewTargets reads it).
+        // Rear output is photo-only: a third surface makes the video HAL drain time out.
+        rearSurfaceInSession = rearPreviewSurface != null && captureMode == CaptureMode.PHOTO
         val reader = imageReader
         val ultraAttempt = ultraHighResolutionAttempt
         val companionSurface = ultraHighResolutionCompanionReader?.surface
@@ -3963,8 +3966,7 @@ class Camera2Controller(private val context: Context) {
                     buildList {
                         add(createOutputConfiguration(surface))
                         videoSurface?.let { add(createOutputConfiguration(it)) }
-                        // Rear surface excluded during video recording (HAL stability).
-                    }.also { rearSurfaceInSession = false },
+                    },
                     Executor { handler.post(it) },
                     object : CameraCaptureSession.StateCallback() {
                         override fun onClosed(session: CameraCaptureSession) {
@@ -4019,9 +4021,6 @@ class Camera2Controller(private val context: Context) {
                 "Creating preview session: readerFormat=${imageFormatToString(readerFormat)}, " +
                         "isP010Supported=$isP010Supported"
             )
-            // Rear output is only attached in photo sessions. Video sessions exclude it:
-            // a third surface during HEVC recording overwhelms the HAL (drain timeout).
-            rearSurfaceInSession = rearPreviewSurface != null
             val outputConfigs = buildList {
                 add(createOutputConfiguration(surface))
                 companionSurface?.let { add(createOutputConfiguration(it)) }

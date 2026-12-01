@@ -1,13 +1,11 @@
 package com.hinnka.mycamera.reardisplay
 
 import android.graphics.Color
+import android.graphics.SurfaceTexture
 import android.os.Bundle
 import android.view.Gravity
-import android.view.SurfaceHolder
-import android.view.SurfaceView
-import android.widget.Button
+import android.view.TextureView
 import android.widget.FrameLayout
-import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.hinnka.mycamera.utils.PLog
@@ -15,78 +13,147 @@ import com.hinnka.mycamera.utils.PLog
 /**
  * 背屏独立取景 Activity。
  *
- * 通过 `am start --display 1` 启动到小米背屏（displayId=1）。自身是一个不透明的
- * 全屏取景界面：SurfaceView 的 Surface 经 Bridge 交给主屏相机的 Camera2Controller，
- * 作为第二路预览输出；拍照/录像/关闭按钮经 Bridge 转发给主屏 ViewModel。
- *
- * 主屏 MainActivity 保持前台，实现真正的"主屏 + 背屏"双预览。
+ * 取景铺满策略：不使用 TextureView.setTransform（其矩阵会叠加在默认拉伸之上，
+ * 导致画面被二次缩小），改为让 TextureView 自身按相机 buffer 的 4:3 比例"覆盖"
+ * 容器，超出部分由容器 clipChildren 裁掉 —— 等效于标准 centerCrop，无变形。
  */
 class RearDisplayHostActivity : AppCompatActivity() {
+
+    private lateinit var container: FrameLayout
+    private lateinit var textureView: TextureView
+    private var previewW = 0
+    private var previewH = 0
+    private var frameCount = 0
+
+    private val listener = object : TextureView.SurfaceTextureListener {
+        override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+            st.setDefaultBufferSize(REAR_BUFFER_W, REAR_BUFFER_H)
+            previewW = REAR_BUFFER_W
+            previewH = REAR_BUFFER_H
+            PLog.i(TAG, "surfaceTexture available view=${width}x$height buffer=${REAR_BUFFER_W}x$REAR_BUFFER_H -> attach")
+            RearDisplayBridge.onPreviewSurface?.invoke(android.view.Surface(st))
+        }
+
+        override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
+            PLog.i(TAG, "surfaceTexture sizeChanged ${width}x$height")
+        }
+
+        override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+            PLog.i(TAG, "surfaceTexture destroyed -> detach")
+            RearDisplayBridge.onPreviewSurface?.invoke(null)
+            return true
+        }
+
+        override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
+            frameCount++
+            if (frameCount == 1 || frameCount % 120 == 0) {
+                PLog.i(TAG, "rear preview frames=$frameCount")
+            }
+            if (frameCount == 60) {
+                runCatching {
+                    val bmp = textureView.getBitmap() ?: return@runCatching
+                    val center = bmp.getPixel(bmp.width / 2, bmp.height / 2)
+                    val tl = bmp.getPixel(4, 4)
+                    val br = bmp.getPixel(bmp.width - 5, bmp.height - 5)
+                    PLog.i(
+                        TAG,
+                        "selfcheck ${bmp.width}x${bmp.height} center=#${Integer.toHexString(center)}" +
+                            " tl=#${Integer.toHexString(tl)} br=#${Integer.toHexString(br)}"
+                    )
+                    bmp.recycle()
+                }
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         PLog.i(TAG, "onCreate displayId=${display?.displayId}")
 
-        val surfaceView = SurfaceView(this).apply {
-            holder.addCallback(object : SurfaceHolder.Callback {
-                override fun surfaceCreated(holder: SurfaceHolder) {
-                    PLog.i(TAG, "rear surface created -> attach to camera")
-                    RearDisplayBridge.onPreviewSurface?.invoke(holder.surface)
-                }
-
-                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-                    PLog.i(TAG, "rear surface changed ${width}x${height}")
-                }
-
-                override fun surfaceDestroyed(holder: SurfaceHolder) {
-                    PLog.i(TAG, "rear surface destroyed -> detach from camera")
-                    RearDisplayBridge.onPreviewSurface?.invoke(null)
-                }
-            })
+        // 一次性按背屏窗口尺寸与 4:3 比例算好 TextureView 尺寸（centerCrop），之后不再改动，
+        // 避免运行期修改 layoutParams 触发 TextureView 重建 Surface 导致相机帧中断。
+        val bounds = windowManager.currentWindowMetrics.bounds
+        val cw = bounds.width()
+        val ch = bounds.height()
+        val bufferRatio = REAR_BUFFER_W.toFloat() / REAR_BUFFER_H.toFloat()
+        val containerRatio = if (ch > 0) cw.toFloat() / ch.toFloat() else bufferRatio
+        val tw: Int
+        val th: Int
+        if (containerRatio > bufferRatio) {
+            tw = cw
+            th = (cw / bufferRatio).toInt()
+        } else {
+            th = ch
+            tw = (ch * bufferRatio).toInt()
         }
+        PLog.i(TAG, "layout window=${cw}x$ch ratio=$containerRatio tv=${tw}x$th")
+
+        textureView = TextureView(this).apply {
+            isOpaque = true
+            surfaceTextureListener = listener
+            layoutParams = FrameLayout.LayoutParams(tw, th, Gravity.CENTER)
+        }
+
+        container = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            clipChildren = true
+            addView(textureView)
+        }
+
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
 
         val status = TextView(this).apply {
-            text = "REAR CAMERA"
+            text = "REAR"
             setTextColor(Color.WHITE)
-            textSize = 13f
+            textSize = 12f
             gravity = Gravity.CENTER
             alpha = 0.85f
+            setShadowLayer(4f, 0f, 2f, Color.BLACK)
         }
 
-        val shutter = Button(this).apply {
-            text = "PHOTO / VIDEO"
-            textSize = 16f
-            setTextColor(Color.WHITE)
-            background = buttonBackground()
-            setOnClickListener { RearDisplayBridge.onCapture?.invoke() }
+        val shutter = FrameLayout(this).apply {
+            background = circleDrawable("#FFFFFFFF", "#33000000")
+            contentDescription = "shutter"
+            setOnClickListener {
+                PLog.i(TAG, "rear shutter clicked")
+                RearDisplayBridge.onCapture?.invoke()
+            }
         }
 
-        val close = Button(this).apply {
-            text = "CLOSE"
-            textSize = 13f
+        val close = TextView(this).apply {
+            text = "✕"
             setTextColor(Color.WHITE)
-            background = buttonBackground()
+            textSize = 18f
+            gravity = Gravity.CENTER
+            background = circleDrawable("#AA000000", "#66FFFFFF")
             setOnClickListener {
                 RearDisplayBridge.onClose?.invoke()
                 finish()
             }
         }
 
-        val controls = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            addView(shutter, LinearLayout.LayoutParams(0, 96, 1f).apply { setMargins(16, 0, 8, 0) })
-            addView(close, LinearLayout.LayoutParams(140, 96).apply { setMargins(8, 0, 16, 0) })
-        }
-
         val root = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
-            addView(surfaceView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-            addView(status, FrameLayout.LayoutParams(MATCH_PARENT, 56, Gravity.TOP).apply { topMargin = 6 })
-            addView(controls, FrameLayout.LayoutParams(MATCH_PARENT, 120, Gravity.BOTTOM).apply { bottomMargin = 12 })
+            addView(container, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(status, FrameLayout.LayoutParams(MATCH_PARENT, dp(28), Gravity.TOP).apply { topMargin = dp(4) })
+            addView(close, FrameLayout.LayoutParams(dp(38), dp(38), Gravity.TOP or Gravity.END).apply {
+                topMargin = dp(7)
+                rightMargin = dp(7)
+            })
+            addView(shutter, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM).apply {
+                bottomMargin = dp(10)
+            })
         }
         setContentView(root)
     }
+
+    private fun circleDrawable(fill: String, stroke: String): android.graphics.drawable.Drawable =
+        android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL
+            setColor(Color.parseColor(fill))
+            setStroke(4, Color.parseColor(stroke))
+        }
 
     private val closeReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
@@ -116,17 +183,11 @@ class RearDisplayHostActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    private fun buttonBackground(): android.graphics.drawable.Drawable =
-        android.graphics.drawable.GradientDrawable().apply {
-            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-            cornerRadius = 16f
-            setColor(Color.parseColor("#CC333333"))
-            setStroke(2, Color.WHITE)
-        }
-
     companion object {
         private const val TAG = "RearDisplayHost"
         private const val MATCH_PARENT = FrameLayout.LayoutParams.MATCH_PARENT
+        private const val REAR_BUFFER_W = 960
+        private const val REAR_BUFFER_H = 720
         const val ACTION_CLOSE_REAR = "com.hinnka.mycamera.debug.CLOSE_REAR_ACTIVITY"
     }
 }
