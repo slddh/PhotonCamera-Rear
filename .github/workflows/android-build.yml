@@ -9,16 +9,6 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
-    inputs:
-      channel:
-        description: Channel variant to build
-        type: choice
-        options:
-          - all
-          - default
-          - samsung
-          - meitu
-        default: all
 
 permissions:
   contents: read
@@ -28,10 +18,6 @@ jobs:
     name: Build ${{ matrix.channel }} debug
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    if: >-
-      github.event_name != 'workflow_dispatch' ||
-      inputs.channel == 'all' ||
-      inputs.channel == matrix.channel
     strategy:
       fail-fast: false
       max-parallel: 3
@@ -84,10 +70,7 @@ jobs:
 
   signed-release:
     name: Build signed ${{ matrix.channel }} release
-    if: >-
-      github.event_name == 'workflow_dispatch' &&
-      vars.ENABLE_SIGNED_RELEASE == 'true' &&
-      (inputs.channel == 'all' || inputs.channel == matrix.channel)
+    if: github.event_name == 'workflow_dispatch' && vars.ENABLE_SIGNED_RELEASE == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
