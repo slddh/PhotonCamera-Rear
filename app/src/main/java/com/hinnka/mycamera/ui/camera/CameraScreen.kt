@@ -1975,42 +1975,6 @@ fun CameraScreen(
 
             topBar()
 
-            // Prominent rear-display toggle: a tap pill under the top bar, always visible
-            // while shooting controls are shown so users don't have to dig into settings.
-            if (rearPreviewAvailable && showShootingControls) {
-                val rearActive = viewModel.rearPreviewEnabled
-                Surface(
-                    onClick = { viewModel.updateRearPreviewEnabled(!rearActive) },
-                    shape = RoundedCornerShape(50),
-                    color = if (rearActive) AccentColor else Color.Black.copy(alpha = 0.45f),
-                    contentColor = if (rearActive) OnAccentColor else Color.White,
-                    border = androidx.compose.foundation.BorderStroke(
-                        1.dp,
-                        if (rearActive) AccentColor else Color.White.copy(alpha = 0.5f),
-                    ),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(start = 14.dp, top = topBarBottom + 10.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.Cameraswitch,
-                            contentDescription = stringResource(R.string.rear_preview_title),
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.rear_preview_title),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-            }
-
             CameraBottomControlsLayout(
                 viewfinderBottom = viewfinderTop + cardHeight,
                 capturePlacement = capturePlacement,
